@@ -1,0 +1,49 @@
+version: "1"
+
+package:
+  id: dev.muzimu217.ocusage
+  name: ocusage
+  version: 0.1.0.0
+  kind: app
+  description: |
+    ocusage 是一个 OpenCode Go 套餐用量查询命令行工具：查询「5 小时滚动 / 周 / 月」
+    三个限额的用量百分比、剩余美元与重置倒计时，支持机器可读 JSON 输出与 30 秒刷新
+    监视模式，退出码 0/1/2 便于接入告警脚本。Go 静态编译、零第三方依赖。
+
+command: [ocusage]
+
+base: org.deepin.base/25.2.1
+
+# Go 静态编译，无需 runtime；构建容器不自带 Go，按当前架构解压对应工具链
+build: |
+  case "$(uname -m)" in
+    aarch64) GOTOOL=go1.25.0.linux-arm64.tar.gz ;;
+    x86_64)  GOTOOL=go1.25.0.linux-amd64.tar.gz ;;
+    *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+  esac
+  mkdir -p /tmp/gosdk
+  tar -C /tmp/gosdk --strip-components=1 --no-same-owner \
+    -xf /project/linglong/sources/${GOTOOL}
+  export PATH=/tmp/gosdk/bin:$PATH
+  export GOTOOLCHAIN=local CGO_ENABLED=0
+  # 构建容器无 HOME，Go 1.25 起 GOCACHE 未定义会直接报错
+  export GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache
+  # 上游源码已固定 commit，零第三方依赖，无需网络拉模块
+  cd /project/linglong/sources/ocusage-src
+  go build -trimpath -ldflags="-s -w" -o "${PREFIX}/bin/ocusage" .
+
+sources:
+  # 上游源码，固定 commit 保证可复现
+  - kind: git
+    url: https://github.com/muzimu217/ocusage
+    commit: 678b2f1b8c072596f145099737e2090e38b3d5d5
+    name: ocusage-src
+  # Go 工具链，双架构 file 源带 sha256 校验
+  - kind: file
+    url: https://mirrors.aliyun.com/golang/go1.25.0.linux-arm64.tar.gz
+    name: go1.25.0.linux-arm64.tar.gz
+    digest: 05de75d6994a2783699815ee553bd5a9327d8b79991de36e38b66862782f54ae
+  - kind: file
+    url: https://mirrors.aliyun.com/golang/go1.25.0.linux-amd64.tar.gz
+    name: go1.25.0.linux-amd64.tar.gz
+    digest: 2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613
